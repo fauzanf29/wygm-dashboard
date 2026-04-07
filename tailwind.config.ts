@@ -1,5 +1,6 @@
-/** @type {import('tailwindcss').Config} */
-module.exports = {
+import type { Config } from "tailwindcss";
+
+const config: Config = {
   content: [
     "./src/**/*.{js,ts,jsx,tsx,mdx}", 
     "./src/app/**/*.{js,ts,jsx,tsx,mdx}",
@@ -7,12 +8,18 @@ module.exports = {
   theme: {
     extend: {
       colors: {
+        // Background utama tetap dipertahankan
         darkBg: '#0a0a0a',
         cardBg: '#141414',
-        burgundy: '#800020',
-        burgundyLight: '#a8002a'
+        
+        // YGM Gold masuk ke sini
+        'ygm-gold': {
+          DEFAULT: '#D4AF37', 
+          light: '#FDE047',   
+          dark: '#B48E2D',    
+        }
       },
-      // INI DIA TAMBAHAN ANIMASI KILAPNYA BRE! 🔥
+      // Animasi kilapnya
       keyframes: {
         shine: {
           '100%': { left: '125%' },
@@ -24,4 +31,6 @@ module.exports = {
     },
   },
   plugins: [],
-}
+};
+
+export default config;

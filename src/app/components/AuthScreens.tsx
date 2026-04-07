@@ -9,8 +9,7 @@ export function LoginScreen() {
     <div className="min-h-screen bg-darkBg flex items-center justify-center p-4 relative overflow-hidden">
       <div className="absolute inset-0 z-0"><img src="/ylc-bg.jpeg" alt="BG" className="w-full h-full object-cover blur-sm scale-110" /><div className="absolute inset-0 bg-black/70 backdrop-blur-[2px]"></div></div>
       <div className="bg-cardBg/90 backdrop-blur-lg p-10 rounded-3xl border border-burgundy shadow-[0_0_80px_rgba(128,0,32,0.4)] text-center max-w-sm w-full relative z-10">
-        <div className="bg-burgundy text-white font-bold w-20 h-20 flex items-center justify-center rounded-3xl mx-auto mb-8 text-3xl tracking-tighter border-4 border-burgundyLight/30">YLC</div>
-        <h1 className="text-4xl font-black text-white mb-2 italic tracking-widest uppercase">Y Luxury <span className="text-burgundyLight">Club</span></h1>
+        <h1 className="text-4xl font-black text-white mb-2 italic tracking-widest uppercase">Kedai <span className="text-burgundyLight">YGM</span></h1>
         <p className="text-gray-400 text-xs font-semibold uppercase tracking-widest mb-10 border-b border-gray-800 pb-3">Management & Staff Portal</p>
         <button onClick={() => signIn('discord')} className="w-full bg-burgundy hover:bg-burgundyLight text-white py-4 mt-2 rounded-2xl font-black transition shadow-lg text-sm uppercase tracking-widest flex items-center justify-center gap-3 active:scale-95">LOGIN WITH DISCORD</button>
       </div>

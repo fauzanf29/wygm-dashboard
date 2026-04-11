@@ -186,6 +186,8 @@ export default function AllModals(props: any) {
           </div>
         </div>
       )}
+        
     </>
   );
+  
 }

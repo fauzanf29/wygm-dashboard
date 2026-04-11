@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { google } from "googleapis";
 
+// 🛡️ JURUS ANTI CACHE BIAR NGGAK ACCESS REVOKED!
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
+
 async function initSheets() {
   const auth = new google.auth.JWT({
     email: process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL,
@@ -11,6 +15,7 @@ async function initSheets() {
 }
 
 function getCurrentWeek() {
+  // Patokan waktu tetap dari 24 Januari 2026
   const diffInDays = Math.floor((Date.now() - new Date('2026-01-24T00:00:00+07:00').getTime()) / (1000 * 60 * 60 * 24));
   const weekNum = Math.floor(diffInDays / 7) + 1;
   return `Minggu ${weekNum > 0 ? weekNum : 1}`;
@@ -19,20 +24,39 @@ function getCurrentWeek() {
 export async function GET() {
   try {
     const sheets = await initSheets();
-    const response = await sheets.spreadsheets.values.get({
-      spreadsheetId: process.env.GOOGLE_SHEETS_ID,
-      range: 'Inventory!A2:F',
-    });
+    const spreadsheetId = process.env.GOOGLE_SHEETS_ID;
+
+    // AMBIL DATA DARI DUA TAB SEKALIGUS (Inventory Utama & Master Bahan Baku)
+    const [invRes, masterBahanRes] = await Promise.all([
+      sheets.spreadsheets.values.get({ spreadsheetId, range: 'Inventory!A2:F' }),
+      // Pake catch biar kalau tab Master_Bahan_Baku belum dibikin, webnya nggak crash
+      sheets.spreadsheets.values.get({ spreadsheetId, range: 'Master_Bahan_Baku!A2:D' }).catch(() => ({ data: { values: [] } }))
+    ]);
     
-    const rows = response.data.values || [];
+    // 1. Olah Data Inventory Utama
+    const rows = invRes.data.values || [];
     const items = rows.map(row => ({
       name: row[0],
       stock: parseInt(row[1]?.toString().replace(/[^0-9]/g, "")) || 0,
       price: parseInt(row[4]?.toString().replace(/[^0-9]/g, "")) || 0,
       modal: parseInt(row[5]?.toString().replace(/[^0-9]/g, "")) || 0,
     }));
+
+    // 2. Olah Data Inventory Bahan Baku
+    const bahanRows = masterBahanRes.data?.values || [];
+    const inventoryBahan = bahanRows.map(row => ({
+      name: row[0],
+      kategori: row[1],
+      qty: parseInt(row[2]) || 0,
+      hargaModal: parseInt(row[3]) || 0
+    }));
     
-    return NextResponse.json(items);
+    // Kirim keduanya ke frontend dalam bentuk Object
+    return NextResponse.json({
+      inventory: items,
+      inventoryBahan: inventoryBahan
+    });
+
   } catch (error) {
     return NextResponse.json({ error: "Gagal memuat inventory" }, { status: 500 });
   }
@@ -102,7 +126,7 @@ export async function POST(req: Request) {
     });
 
     // ==========================================
-    // 4. JURUS POTONG BERANTAI (Mutasi_Stok)
+    // 4. JURUS POTONG BERANTAI (Mutasi_Stok) - ASLI PUNYA BOS AKEW
     // ==========================================
     if (action === 'ambil') {
       // Kalau ambil, tambahin baris baru kayak biasa

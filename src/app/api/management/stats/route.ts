@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { google } from "googleapis";
 
+// 🛡️ ANTI-CACHE BIAR DATA KEUANGAN SELALU REAL-TIME
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
+
 async function initSheets() {
   const auth = new google.auth.JWT({
     email: process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL,
@@ -18,14 +22,16 @@ export async function GET(req: Request) {
     const sheets = await initSheets();
     const spreadsheetId = process.env.GOOGLE_SHEETS_ID;
 
-    // AMBIL SEMUA TAB YANG DIBUTUHKAN (+ Tambahan Log_Bonus & Log_Dividen)
-    const [salesRes, expenseRes, absensiRes, invLogRes, bonusRes, dividenRes] = await Promise.all([
+    // AMBIL SEMUA TAB YANG DIBUTUHKAN (+ Tambahan Inventory & Master Bahan Baku buat Valuasi)
+    const [salesRes, expenseRes, absensiRes, invLogRes, bonusRes, dividenRes, inventoryRes, bahanRes] = await Promise.all([
       sheets.spreadsheets.values.get({ spreadsheetId, range: 'Log_Penjualan!A2:G' }),
       sheets.spreadsheets.values.get({ spreadsheetId, range: 'Log_Pengeluaran!A2:F' }),
       sheets.spreadsheets.values.get({ spreadsheetId, range: 'Absensi!A2:F' }),
       sheets.spreadsheets.values.get({ spreadsheetId, range: 'Log_Inventory!A2:F' }),
       sheets.spreadsheets.values.get({ spreadsheetId, range: 'Log_Bonus!A2:E' }).catch(() => ({ data: { values: [] } })),
-      sheets.spreadsheets.values.get({ spreadsheetId, range: 'Log_Dividen!A2:E' }).catch(() => ({ data: { values: [] } }))
+      sheets.spreadsheets.values.get({ spreadsheetId, range: 'Log_Dividen!A2:E' }).catch(() => ({ data: { values: [] } })),
+      sheets.spreadsheets.values.get({ spreadsheetId, range: 'Inventory!A2:F' }).catch(() => ({ data: { values: [] } })),
+      sheets.spreadsheets.values.get({ spreadsheetId, range: 'Master_Bahan_Baku!A2:D' }).catch(() => ({ data: { values: [] } }))
     ]);
 
     const salesRows = salesRes.data?.values || [];
@@ -34,6 +40,10 @@ export async function GET(req: Request) {
     const invLogRows = invLogRes.data?.values || [];
     const bonusRows = bonusRes.data?.values || [];
     const dividenRows = dividenRes.data?.values || [];
+    
+    // Data Ekstra untuk Valuasi Gudang
+    const inventoryRows = inventoryRes.data?.values || [];
+    const bahanRows = bahanRes.data?.values || [];
 
     // --- 1. HITUNG KAS GLOBAL ---
     let globalBruto = 0, globalExpense = 0, globalBonus = 0, globalDividen = 0;
@@ -44,7 +54,7 @@ export async function GET(req: Request) {
     dividenRows.forEach(row => globalDividen += (parseInt(row[4]?.toString().replace(/[^0-9]/g, "")) || 0));
     
     // Total Kas sekarang dikurangi juga sama uang Bonus & Dividen yang udah ditarik
-    const totalKasGlobal = (globalBruto * 0.8) - globalExpense - globalBonus - globalDividen;
+    const totalKasGlobal = (globalBruto * 0.7) - globalExpense - globalBonus - globalDividen;
 
     // --- 2. INITIALIZE DATA MINGGUAN ---
     let weekBruto = 0;
@@ -105,7 +115,7 @@ export async function GET(req: Request) {
           const year = dateMatch[3];
           
           const actionTime = new Date(`${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}T00:00:00+07:00`);
-          // Note: Patokan epoch Inventory di sini pakai 24 Jan. Jika ingin disamakan dengan operasional club (23 Jan), bisa diubah di sini nanti.
+          // Note: Patokan epoch Inventory di sini pakai 24 Jan
           const epoch = new Date('2026-01-24T00:00:00+07:00').getTime();
           const diffInDays = Math.floor((actionTime.getTime() - epoch) / (1000 * 60 * 60 * 24));
           rowWeek = `Minggu ${Math.floor(diffInDays / 7) + 1}`;
@@ -148,20 +158,43 @@ export async function GET(req: Request) {
       if (row[1] === targetWeek) weekDividen += (parseInt(row[4]?.toString().replace(/[^0-9]/g, "")) || 0);
     });
 
+    // --- 7. KALKULASI VALUASI GUDANG (MINUMAN + BAHAN BAKU) ---
+    const totalValuasiMinuman = inventoryRows.reduce((acc, row) => {
+      const stock = parseInt(row[1]?.toString().replace(/[^0-9]/g, "")) || 0;
+      const modal = parseInt(row[5]?.toString().replace(/[^0-9]/g, "")) || 0;
+      return acc + (stock * modal);
+    }, 0);
+
+    const totalValuasiBahan = bahanRows.reduce((acc, row) => {
+      const qty = parseInt(row[2]) || 0;
+      const hargaModal = parseInt(row[3]) || 0;
+      return acc + (qty * hargaModal);
+    }, 0);
+
+    const grandTotalValuasi = totalValuasiMinuman + totalValuasiBahan;
+
     // HITUNGAN FINAL
-    const setoran20 = weekBruto * 0.2; 
-    const netProfit = (weekBruto * 0.8) - weekExpense - weekBonus - weekDividen;
+    const setoran20 = weekBruto * 0.3; 
+    const netProfit = (weekBruto * 0.7) - weekExpense - weekBonus - weekDividen;
 
     return NextResponse.json({
       totalSalesGlobal: weekBruto,
       totalExpenseGlobal: weekExpense,
       totalKasGlobal: totalKasGlobal,
+      
+      // 👇 INI DATA VALUASI GABUNGAN YANG BARU 👇
+      valuasi: {
+        minuman: totalValuasiMinuman,
+        bahan: totalValuasiBahan,
+        total: grandTotalValuasi
+      },
+      
       finance: { 
         bruto: weekBruto, 
         modal: weekModal, 
         expense: weekExpense, 
-        bonus: weekBonus,     // <--- Datanya dikirim ke frontend & webhook
-        dividen: weekDividen, // <--- Datanya dikirim ke frontend & webhook
+        bonus: weekBonus,     
+        dividen: weekDividen, 
         setoran: setoran20, 
         net: netProfit 
       },

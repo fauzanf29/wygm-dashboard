@@ -45,26 +45,6 @@ export default function LogsPanel({ mgmtStats }: { mgmtStats: any }) {
         </div>
       </div>
 
-      {/* 2. Tabel Item Restock (BARU) */}
-      <div className="bg-cardBg border border-gray-800 rounded-3xl overflow-hidden shadow-xl">
-        <div className="p-4 border-b border-gray-800 bg-darkBg/50">
-          <h3 className="font-black italic uppercase tracking-widest text-xs text-orange-500">Top Restock (Minggu Ini)</h3>
-        </div>
-        <div className="p-4 overflow-y-auto max-h-[300px]">
-          <ul className="space-y-3">
-            {!restockedData?.length ? (
-              <p className="text-center text-[10px] text-gray-500 uppercase tracking-widest my-4">Belum ada restock</p>
-            ) : (
-              restockedData.map((item: any, idx: number) => (
-                <li key={idx} className="flex justify-between items-center border-b border-gray-800/50 pb-2">
-                  <span className="font-bold uppercase text-xs text-gray-300">{item.name}</span>
-                  <span className="bg-orange-900/20 text-orange-500 px-3 py-1 rounded-full text-[10px] font-black">+{item.qty} Pcs</span>
-                </li>
-              ))
-            )}
-          </ul>
-        </div>
-      </div>
 
       {/* 3. Tabel Log Pengeluaran */}
       <div className="bg-cardBg border border-gray-800 rounded-3xl overflow-hidden shadow-xl">

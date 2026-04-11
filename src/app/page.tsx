@@ -19,6 +19,8 @@ import PocketMonitor from './components/PocketMonitor';
 import ValuasiGudang from './components/ValuasiGudang';
 import TabbedDashboard from './components/TabbedDashboard';
 import FloatingDetector from './components/FloatingDetector';
+import BahanBakuPanel from './components/bahanbakupanel';
+import RestockBahanModal from './components/RestockBahanModal';
 
 export default function Page() {
   // ==========================================
@@ -28,6 +30,7 @@ export default function Page() {
   const [isCheckedIn, setIsCheckedIn] = useState(false);
   const [seconds, setSeconds] = useState(0);
   const [inventory, setInventory] = useState<any[]>([]);
+  const [inventoryBahan, setInventoryBahan] = useState<any[]>([]);
   const [mgmtStats, setMgmtStats] = useState<any>(null);
   
   // Modal States
@@ -46,20 +49,12 @@ export default function Page() {
   const [todayItems, setTodayItems] = useState<any[]>([]);
 
   // Finance & Management States
-const [selectedWeek, setSelectedWeek] = useState(() => {
-    // Patokan awal: Jumat pertama (23 Jan 2026) jam 19:00 WIB
+  const [selectedWeek, setSelectedWeek] = useState(() => {
     const startDate = new Date('2026-01-23T19:00:00+07:00').getTime();
     const now = Date.now();
-    
-    // 1 Minggu dalam milidetik (7 hari * 24 jam * 60 menit * 60 detik * 1000 ms)
     const msPerWeek = 7 * 24 * 60 * 60 * 1000;
-    
-    // Hitung selisihnya
     const diffInMs = now - startDate;
-    
-    // Math.floor memastikan angka minggu baru naik TEPAT setelah lewat jam 19:00
     const weekNumber = Math.floor(diffInMs / msPerWeek) + 1;
-    
     return `Minggu ${weekNumber > 0 ? weekNumber : 1}`;
   });
 
@@ -83,11 +78,28 @@ const [selectedWeek, setSelectedWeek] = useState(() => {
 
   const userRole = (session?.user as any)?.role || 'unauthorized'; 
   const userNamaRP = (session?.user as any)?.namaRP || 'Unknown Personnel';
+  
+  
+  // 👇 STATE BUAT BUKA TUTUP MODAL RESTOCK BAHAN BAKU 👇
+  const [isRestockBahanOpen, setIsRestockBahanOpen] = useState(false);
 
   // ==========================================
   // 2. FUNGSI LOGIKA (MESIN API)
   // ==========================================
-  const fetchInventory = async () => { try { const res = await fetch('/api/inventory'); if (res.ok) setInventory(await res.json()); } catch (e) {} };
+  const fetchInventory = async () => { 
+    try { 
+      const res = await fetch('/api/inventory'); 
+      if (res.ok) {
+        const data = await res.json();
+        setInventory(data.inventory || []);
+        setInventoryBahan(data.inventoryBahan || []);
+      }
+    } catch (e) {
+      setInventory([]);
+      setInventoryBahan([]);
+    } 
+  };
+  
   const fetchMgmtStats = async () => { try { const res = await fetch(`/api/management/stats?week=${selectedWeek}`); if (res.ok) setMgmtStats(await res.json()); } catch (e) {} };
   const fetchPendingReimbursements = async () => { try { const res = await fetch('/api/management/reimburse'); if (res.ok) setPendingReimbursements(await res.json()); } catch (e) {} };
 
@@ -123,7 +135,6 @@ const [selectedWeek, setSelectedWeek] = useState(() => {
       const newTotalSales = todaySales + totalCartSales; setTodaySales(newTotalSales); localStorage.setItem('ylc_todaySales', newTotalSales.toString());
       setTodayItems(prev => { let updatedItems = [...prev]; addedItems.forEach(cartItem => { const existingIndex = updatedItems.findIndex(i => i.item === cartItem.item); if (existingIndex >= 0) updatedItems[existingIndex].qty += cartItem.qty; else updatedItems.push({ item: cartItem.item, qty: cartItem.qty }); }); localStorage.setItem('ylc_todayItems', JSON.stringify(updatedItems)); return updatedItems; });
       
-      // 👇 INI TAMBAHANNYA BIAR KERANJANG KOSONG SETELAH BAYAR 👇
       setSalesCart([]); 
       setIsSalesModalOpen(false); 
       fetchMgmtStats(); 
@@ -153,13 +164,7 @@ const [selectedWeek, setSelectedWeek] = useState(() => {
       await fetch('/api/management/webhook', { 
         method: 'POST', 
         headers: { 'Content-Type': 'application/json' }, 
-        // 👇 Ini dia tambahannya: inventory ikut dikirim 👇
-        body: JSON.stringify({ 
-          week: selectedWeek, 
-          stats: mgmtStats, 
-          sender: userNamaRP,
-          inventory: inventory 
-        }) 
+        body: JSON.stringify({ week: selectedWeek, stats: mgmtStats, sender: userNamaRP, inventory: inventory }) 
       }); 
       alert("🚀 Laporan VVIP berhasil mendarat di Discord!"); 
     } catch (e) {
@@ -169,41 +174,21 @@ const [selectedWeek, setSelectedWeek] = useState(() => {
     }
   };
 
-  // 💰 FUNGSI EKSEKUSI DIVIDEN
   const submitDividen = async () => {
     if (isDividenSubmitting || dividenData.jumlah <= 0) return; 
     setIsDividenSubmitting(true);
     try { 
-      const res = await fetch('/api/management/dividen', { 
-        method: 'POST', 
-        headers: { 'Content-Type': 'application/json' }, 
-        body: JSON.stringify({ ...dividenData, userName: userNamaRP, minggu: selectedWeek }) 
-      }); 
-      if (res.ok) { 
-        setIsDividenModalOpen(false); 
-        setDividenData({ keterangan: 'Bagi Hasil Management', jumlah: 0 }); 
-        fetchMgmtStats(); 
-        alert("💰 Dividen berhasil diamankan!");
-      } 
+      const res = await fetch('/api/management/dividen', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...dividenData, userName: userNamaRP, minggu: selectedWeek }) }); 
+      if (res.ok) { setIsDividenModalOpen(false); setDividenData({ keterangan: 'Bagi Hasil Management', jumlah: 0 }); fetchMgmtStats(); alert("💰 Dividen berhasil diamankan!"); } 
     } catch (e) {} finally { setIsDividenSubmitting(false); }
   };
 
-  //Submit Bonus
   const submitBonus = async () => {
     if (isBonusSubmitting || bonusData.jumlah <= 0 || !bonusData.staffName) return; 
     setIsBonusSubmitting(true);
     try { 
-      const res = await fetch('/api/management/bonus', { 
-        method: 'POST', 
-        headers: { 'Content-Type': 'application/json' }, 
-        body: JSON.stringify({ ...bonusData, pic: userNamaRP, minggu: selectedWeek }) 
-      }); 
-      if (res.ok) { 
-        setIsBonusModalOpen(false); 
-        setBonusData({ staffName: '', keterangan: 'Bonus Performa', jumlah: 0 }); 
-        fetchMgmtStats(); 
-        alert("🥈 Bonus berhasil dikirim ke staf!");
-      } 
+      const res = await fetch('/api/management/bonus', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...bonusData, pic: userNamaRP, minggu: selectedWeek }) }); 
+      if (res.ok) { setIsBonusModalOpen(false); setBonusData({ staffName: '', keterangan: 'Bonus Performa', jumlah: 0 }); fetchMgmtStats(); alert("🥈 Bonus berhasil dikirim ke staf!"); } 
     } catch (e) {} finally { setIsBonusSubmitting(false); }
   };
 
@@ -229,85 +214,77 @@ const [selectedWeek, setSelectedWeek] = useState(() => {
         
         {/* BAR TOMBOL AKTIVITAS */}
         <ActionBar 
-            userRole={userRole} 
-            isCheckedIn={isCheckedIn} 
-            handleAbsensi={handleAbsensi} 
+            userRole={userRole} isCheckedIn={isCheckedIn} handleAbsensi={handleAbsensi} 
             openKasir={() => { setCurrentItem(inventory[0]?.name || ''); setCurrentQty(1); setIsSalesModalOpen(true); }}
-            openExpense={() => setIsExpenseModalOpen(true)}
-            sendReport={sendWebhookReport} 
-            isSending={isSendingWebhook} 
-            openReimburse={() => setIsReimburseModalOpen(true)} 
-            openDividen={() => setIsDividenModalOpen(true)}
-            openBonus={() => setIsBonusModalOpen(true)}
-            time={formatTime(seconds)} 
+            openExpense={() => setIsExpenseModalOpen(true)} sendReport={sendWebhookReport} isSending={isSendingWebhook} 
+            openReimburse={() => setIsReimburseModalOpen(true)} openDividen={() => setIsDividenModalOpen(true)}
+            openBonus={() => setIsBonusModalOpen(true)} time={formatTime(seconds)} 
         />
 
         {/* ======================================================= */}
-        {/* --- PANEL ROLE: MANAGEMENT (BOS) -> PAKE TABS BARU! --- */}
+        {/* --- PANEL ROLE: MANAGEMENT (BOS) --- */}
         {/* ======================================================= */}
         {userRole === 'management' && (
           <div className="space-y-8">
+            
+            {/* 👇 INI DIA TOMBOL RESTOCK BAHAN BAKU-NYA 👇 */}
+            <div className="flex justify-end">
+               <button 
+                 onClick={() => setIsRestockBahanOpen(true)}
+                 className="bg-amber-950/40 border border-amber-500/50 text-amber-400 px-6 py-3 rounded-xl font-bold text-xs uppercase tracking-widest hover:bg-amber-500 hover:text-white transition-all shadow-[0_0_15px_rgba(217,119,6,0.2)] flex items-center gap-2"
+               >
+                 🛒 Restock Multi Bahan Baku
+               </button>
+            </div>
+
             <LogsPanel mgmtStats={mgmtStats} />
             <Leaderboard mgmtStats={mgmtStats} selectedWeek={selectedWeek} setSelectedWeek={setSelectedWeek} />
             <FloatingDetector mgmtStats={mgmtStats} inventory={inventory} />
-            {/* INI DIA JURUS TABS-NYA BRE! */}
-            <TabbedDashboard 
-              inventory={inventory} 
-              mgmtStats={mgmtStats} 
-              userName={undefined} 
-            />
-            
+            <TabbedDashboard inventory={inventory} inventoryBahan={inventoryBahan} mgmtStats={mgmtStats} userName={undefined} />
             <ReimbursePanel pendingReimbursements={pendingReimbursements} fetchPendingReimbursements={fetchPendingReimbursements} handleReimburseAction={handleReimburseAction} />
-            <RestockForm currentWeek={selectedWeek} spvName={userNamaRP} inventory={inventory} />
+            <BahanBakuPanel inventoryBahan={inventoryBahan} userNamaRP={userNamaRP} selectedWeek={selectedWeek} refreshData={fetchInventory} />         
+            
           </div>
         )}
 
         {/* --- PANEL ROLE: SUPERVISOR --- */}
         {userRole === 'supervisor' && (
-          <div className="bg-blue-600/10 border border-blue-600/20 p-6 rounded-3xl flex items-center justify-between">
-            <div className="flex items-center gap-4">
-              <div className="bg-blue-600 p-3 rounded-2xl text-xl shadow-lg shadow-blue-600/20">🛡️</div>
-              <div>
-                <h2 className="text-blue-400 font-black uppercase text-sm italic">Supervisor Portal</h2>
-                <p className="text-[10px] text-gray-500 font-bold uppercase tracking-widest">Manajemen Stok & Audit Terbuka</p>
+          <div className="space-y-8">
+            <div className="bg-blue-600/10 border border-blue-600/20 p-6 rounded-3xl flex items-center justify-between">
+              <div className="flex items-center gap-4">
+                <div className="bg-blue-600 p-3 rounded-2xl text-xl shadow-lg shadow-blue-600/20">🛡️</div>
+                <div><h2 className="text-blue-400 font-black uppercase text-sm italic">Supervisor Portal</h2></div>
               </div>
             </div>
-            <div className="hidden md:block">
-              <p className="text-[9px] text-gray-600 uppercase font-black text-right">Access Level: Level 2</p>
-            </div>
-          </div>
-        )}
-
-        {/* --- PANEL AUDIT STOK (SPV BISA LIHAT) --- */}
-        {userRole === 'supervisor' && (
-          <div className="space-y-8">
-            <PocketMonitor />
             <StockBalance inventory={inventory} mgmtStats={mgmtStats} />
             <RestockForm currentWeek={selectedWeek} spvName={userNamaRP} inventory={inventory} />
           </div>
         )}
 
         {/* --- PANEL STAFF (SEMUA BISA LIHAT KECUALI BOS) --- */}
-        {userRole !== 'management' && (
-          <PocketMonitor userName={userNamaRP} />
-        )}
+        {userRole !== 'management' && <PocketMonitor userName={userNamaRP} />}
         
         <StaffPanel 
-            isCheckedIn={isCheckedIn} 
-            userRole={userRole} 
-            handleAbsensi={handleAbsensi} 
-            inventory={inventory} 
+            isCheckedIn={isCheckedIn} userRole={userRole} handleAbsensi={handleAbsensi} inventory={inventory} 
             openInventoryModal={(item: string, action: 'ambil'|'taruh', max: number) => { setModalData({ item, action, maxStock: max }); setQtyInput(1); setIsModalOpen(true); }} 
             totalSales={mgmtStats?.leaderboard?.find((s: any) => s.name === userNamaRP)?.totalSales || 0} 
             totalHours={mgmtStats?.leaderboard?.find((s: any) => s.name === userNamaRP)?.totalHours || 0} 
-            todaySales={todaySales} 
-            todayItems={todayItems} 
-            time={formatTime(seconds)} 
+            todaySales={todaySales} todayItems={todayItems} time={formatTime(seconds)} 
         />
         
       </main>
         
-      {/* POP-UP MODALS */}
+      {/* 👇 MODAL RESTOCK BAHAN BAKU DIPANGGIL DI SINI 👇 */}
+      <RestockBahanModal 
+        isOpen={isRestockBahanOpen} 
+        onClose={() => setIsRestockBahanOpen(false)} 
+        inventoryBahan={inventoryBahan} 
+        userNamaRP={userNamaRP} 
+        selectedWeek={selectedWeek} 
+        refreshData={fetchInventory} 
+      />
+
+      {/* POP-UP MODALS LAINNYA */}
       <AllModals 
           isModalOpen={isModalOpen} setIsModalOpen={setIsModalOpen} modalData={modalData} qtyInput={qtyInput} setQtyInput={setQtyInput} submitTransaction={submitTransaction} isSubmitting={isSubmitting} 
           isSalesModalOpen={isSalesModalOpen} setIsSalesModalOpen={setIsSalesModalOpen} currentItem={currentItem} setCurrentItem={setCurrentItem} inventory={inventory} currentQty={currentQty} setCurrentQty={setCurrentQty} 
@@ -315,23 +292,8 @@ const [selectedWeek, setSelectedWeek] = useState(() => {
           salesCart={salesCart} removeFromCart={(idx: number) => setSalesCart(prev => prev.filter((_, i) => i !== idx))} submitSales={submitSales} isSalesSubmitting={isSalesSubmitting} 
           isExpenseModalOpen={isExpenseModalOpen} setIsExpenseModalOpen={setIsExpenseModalOpen} expenseData={expenseData} setExpenseData={setExpenseData} submitExpense={submitExpense} isExpenseSubmitting={isExpenseSubmitting} 
           isReimburseModalOpen={isReimburseModalOpen} setIsReimburseModalOpen={setIsReimburseModalOpen} reimburseData={reimburseData} setReimburseData={setReimburseData} submitReimburseRequest={submitReimburseRequest} isReimburseSubmitting={isReimburseSubmitting} 
-          
-          // PROP DIVIDEN
-          isDividenModalOpen={isDividenModalOpen}
-          setIsDividenModalOpen={setIsDividenModalOpen}
-          dividenData={dividenData}
-          setDividenData={setDividenData}
-          submitDividen={submitDividen}
-          isDividenSubmitting={isDividenSubmitting}
-          mgmtStats={mgmtStats}
-
-          //PROP BONUS
-          isBonusModalOpen={isBonusModalOpen}
-          setIsBonusModalOpen={setIsBonusModalOpen}
-          bonusData={bonusData}
-          setBonusData={setBonusData}
-          submitBonus={submitBonus}
-          isBonusSubmitting={isBonusSubmitting}
+          isDividenModalOpen={isDividenModalOpen} setIsDividenModalOpen={setIsDividenModalOpen} dividenData={dividenData} setDividenData={setDividenData} submitDividen={submitDividen} isDividenSubmitting={isDividenSubmitting} mgmtStats={mgmtStats}
+          isBonusModalOpen={isBonusModalOpen} setIsBonusModalOpen={setIsBonusModalOpen} bonusData={bonusData} setBonusData={setBonusData} submitBonus={submitBonus} isBonusSubmitting={isBonusSubmitting}
       />
       
     </div>
